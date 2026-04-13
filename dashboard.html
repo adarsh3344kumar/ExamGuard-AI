@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CCTV Exam Proctor — Live Dashboard</title>
+  <meta name="description" content="Multi-camera CCTV exam proctoring violation dashboard" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    :root{
+      --bg0:#080b14;--bg1:#0e1120;--bg2:#141828;--card:#181d2e;
+      --border:#222840;--accent:#6c63ff;--glow:rgba(108,99,255,.3);
+      --crit:#ff3a5c;--high:#ff6b35;--med:#ffd166;--low:#06d6a0;
+      --ok:#06d6a0;--text1:#e2e8f0;--text2:#7a84a0;
+      --font:'Inter',system-ui,sans-serif;--r:12px;--rs:8px;
+    }
+    html{scroll-behavior:smooth}
+    body{font-family:var(--font);background:var(--bg0);color:var(--text1);min-height:100vh}
+    ::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:var(--bg1)}
+    ::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+    /* ── Header ── */
+    header{
+      position:sticky;top:0;z-index:100;
+      background:rgba(8,11,20,.9);backdrop-filter:blur(16px);
+      border-bottom:1px solid var(--border);padding:0 1.75rem;
+      height:58px;display:flex;align-items:center;justify-content:space-between;
+    }
+    .logo{display:flex;align-items:center;gap:.7rem;font-weight:700;font-size:1rem}
+    .logo-icon{width:32px;height:32px;background:linear-gradient(135deg,#6c63ff,#a78bfa);
+      border-radius:7px;display:grid;place-items:center;font-size:.95rem}
+    .header-right{display:flex;align-items:center;gap:.75rem}
+    .live-pill{display:flex;align-items:center;gap:.35rem;
+      background:rgba(6,214,160,.1);border:1px solid rgba(6,214,160,.2);
+      color:var(--ok);font-size:.7rem;font-weight:600;padding:.22rem .65rem;
+      border-radius:999px;letter-spacing:.05em}
+    .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);animation:pulse 1.4s infinite}
+    @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+    .refresh-pill{font-size:.7rem;color:var(--text2);background:var(--card);
+      border:1px solid var(--border);padding:.22rem .6rem;border-radius:999px}
+
+    /* ── Layout ── */
+    main{max-width:1400px;margin:0 auto;padding:1.75rem}
+    .sect{font-size:.68rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;
+      color:var(--text2);margin-bottom:.9rem}
+
+    /* ── Actions ── */
+    .actions{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;margin-bottom:1.5rem}
+    .btn{padding:.4rem 1rem;border-radius:var(--rs);border:none;font-size:.78rem;
+      font-weight:600;cursor:pointer;transition:all .15s;display:flex;align-items:center;gap:.35rem}
+    .btn-primary{background:linear-gradient(135deg,#6c63ff,#a78bfa);color:#fff;box-shadow:0 0 16px var(--glow)}
+    .btn-primary:hover{opacity:.85;transform:translateY(-1px)}
+    .btn-danger{background:rgba(255,58,92,.1);color:var(--crit);border:1px solid rgba(255,58,92,.3)}
+    .btn-danger:hover{background:rgba(255,58,92,.2)}
+    .btn-ghost{background:var(--card);color:var(--text2);border:1px solid var(--border)}
+    .btn-ghost:hover{border-color:var(--accent);color:var(--text1)}
+    .updated{margin-left:auto;font-size:.72rem;color:var(--text2)}
+
+    /* ── Camera cards (top row) ── */
+    .cam-grid{display:flex;gap:.9rem;flex-wrap:wrap;margin-bottom:1.75rem}
+    .cam-card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);
+      padding:1rem 1.25rem;min-width:200px;flex:1;position:relative;overflow:hidden;
+      transition:transform .2s,border-color .2s}
+    .cam-card:hover{transform:translateY(-2px);border-color:var(--accent)}
+    .cam-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px}
+    .cam-card.online::before{background:var(--ok)}
+    .cam-card.offline::before{background:var(--crit)}
+    .cam-card.unknown::before{background:var(--text2)}
+    .cam-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:.4rem}
+    .cam-id{font-size:.72rem;font-weight:700;letter-spacing:.06em;color:var(--text2)}
+    .status-badge{font-size:.65rem;font-weight:700;padding:.15rem .5rem;
+      border-radius:999px;letter-spacing:.05em}
+    .status-badge.online{background:rgba(6,214,160,.12);color:var(--ok);border:1px solid rgba(6,214,160,.25)}
+    .status-badge.offline{background:rgba(255,58,92,.1);color:var(--crit);border:1px solid rgba(255,58,92,.25)}
+    .cam-name{font-size:.88rem;font-weight:600;color:var(--text1);margin-bottom:.25rem}
+    .cam-count{font-size:1.8rem;font-weight:700;color:#a78bfa}
+
+    /* ── Global stat cards ── */
+    .stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1rem;margin-bottom:1.75rem}
+    .stat-card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);
+      padding:1.1rem 1.25rem;position:relative;overflow:hidden;transition:transform .2s}
+    .stat-card:hover{transform:translateY(-2px)}
+    .stat-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px}
+    .stat-card.total::before{background:linear-gradient(90deg,#6c63ff,#a78bfa)}
+    .stat-card.crit::before{background:var(--crit)}
+    .stat-card.high::before{background:var(--high)}
+    .stat-card.med::before{background:var(--med)}
+    .stat-card.low::before{background:var(--low)}
+    .sl{font-size:.68rem;color:var(--text2);font-weight:500;letter-spacing:.05em;text-transform:uppercase;margin-bottom:.4rem}
+    .sv{font-size:2.1rem;font-weight:700;line-height:1}
+    .stat-card.total .sv{color:#a78bfa}
+    .stat-card.crit  .sv{color:var(--crit)}
+    .stat-card.high  .sv{color:var(--high)}
+    .stat-card.med   .sv{color:var(--med)}
+    .stat-card.low   .sv{color:var(--low)}
+
+    /* ── Content grid ── */
+    .content-grid{display:grid;grid-template-columns:360px 1fr;gap:1.5rem;margin-bottom:1.75rem}
+    @media(max-width:960px){.content-grid{grid-template-columns:1fr}}
+    .panel{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:1.25rem 1.5rem}
+    .ptitle{font-size:.82rem;font-weight:600;color:var(--text1);margin-bottom:1rem;
+      display:flex;align-items:center;gap:.45rem}
+
+    /* ── Filters ── */
+    .filters{display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:.9rem}
+    .fb{padding:.3rem .8rem;border-radius:999px;border:1px solid var(--border);
+      background:var(--bg2);color:var(--text2);font-size:.72rem;font-weight:500;cursor:pointer;transition:all .15s}
+    .fb:hover,.fb.active{border-color:var(--accent);color:#a78bfa;background:rgba(108,99,255,.1)}
+
+    /* ── Table ── */
+    .tw{overflow-x:auto;max-height:440px;overflow-y:auto}
+    table{width:100%;border-collapse:collapse;font-size:.8rem}
+    thead tr{background:var(--bg2)}
+    th{text-align:left;padding:.6rem .9rem;color:var(--text2);font-size:.68rem;
+      font-weight:600;letter-spacing:.07em;text-transform:uppercase;white-space:nowrap;
+      position:sticky;top:0;z-index:2;background:var(--bg2)}
+    td{padding:.55rem .9rem;border-top:1px solid var(--border)}
+    tbody tr{transition:background .15s}
+    tbody tr:hover{background:rgba(108,99,255,.05)}
+
+    /* Badges */
+    .badge{display:inline-block;padding:.15rem .5rem;border-radius:4px;font-size:.67rem;font-weight:600;letter-spacing:.04em}
+    .bCRIT{background:rgba(255,58,92,.15);color:var(--crit);border:1px solid rgba(255,58,92,.35)}
+    .bHIGH{background:rgba(255,107,53,.12);color:var(--high);border:1px solid rgba(255,107,53,.3)}
+    .bMED {background:rgba(255,209,102,.12);color:var(--med);border:1px solid rgba(255,209,102,.3)}
+    .bLOW {background:rgba(6,214,160,.1);color:var(--low);border:1px solid rgba(6,214,160,.25)}
+    .evt{display:inline-block;padding:.15rem .5rem;border-radius:4px;font-size:.67rem;
+      font-weight:600;background:var(--bg2);border:1px solid var(--border);color:var(--text1)}
+    .cam-tag{display:inline-block;padding:.12rem .45rem;border-radius:4px;font-size:.67rem;
+      font-weight:700;background:rgba(108,99,255,.15);border:1px solid rgba(108,99,255,.3);color:#a78bfa}
+
+    /* Empty state */
+    .empty{text-align:center;padding:2.5rem 1rem;color:var(--text2)}
+    .empty-icon{font-size:2.2rem;margin-bottom:.4rem}
+
+    /* Toast */
+    #toast{position:fixed;bottom:1.5rem;right:1.5rem;background:var(--card);
+      border:1px solid var(--accent);color:var(--text1);padding:.7rem 1.2rem;
+      border-radius:var(--rs);font-size:.8rem;font-weight:500;
+      box-shadow:0 8px 28px rgba(0,0,0,.5);opacity:0;transform:translateY(8px);
+      transition:all .28s;pointer-events:none;z-index:999}
+    #toast.show{opacity:1;transform:translateY(0)}
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">📹</div>
+    <span>CCTV Exam Proctor</span>
+  </div>
+  <div class="header-right">
+    <div class="live-pill"><div class="dot"></div>LIVE MONITORING</div>
+    <div class="refresh-pill" id="rl">Auto-refresh: 8s</div>
+  </div>
+</header>
+
+<main>
+
+  <!-- Actions -->
+  <div class="actions">
+    <button class="btn btn-primary" onclick="loadAll()">⟳ &nbsp;Refresh</button>
+    <button class="btn btn-ghost"   onclick="exportCSV()">⬇ &nbsp;Export CSV</button>
+    <button class="btn btn-danger"  onclick="clearLogs()">🗑 &nbsp;Clear Logs</button>
+    <span class="updated">Updated: <span id="ts">—</span></span>
+  </div>
+
+  <!-- Camera status cards -->
+  <p class="sect">Camera Status</p>
+  <div class="cam-grid" id="cam-cards">
+    <div class="cam-card unknown">
+      <div class="cam-top"><span class="cam-id">—</span></div>
+      <div class="cam-name">Loading cameras…</div>
+    </div>
+  </div>
+
+  <!-- Global stats -->
+  <p class="sect">Violation Overview</p>
+  <div class="stats-grid">
+    <div class="stat-card total"><div class="sl">Total</div><div class="sv" id="s-total">—</div></div>
+    <div class="stat-card crit" ><div class="sl">Critical</div><div class="sv" id="s-crit">—</div></div>
+    <div class="stat-card high" ><div class="sl">High</div><div class="sv" id="s-high">—</div></div>
+    <div class="stat-card med"  ><div class="sl">Medium</div><div class="sv" id="s-med">—</div></div>
+    <div class="stat-card low"  ><div class="sl">Low</div><div class="sv" id="s-low">—</div></div>
+  </div>
+
+  <!-- Chart + Table -->
+  <div class="content-grid">
+
+    <div class="panel">
+      <div class="ptitle">📊 Violations by Camera</div>
+      <canvas id="camChart" height="200"></canvas>
+      <div style="margin-top:1.5rem">
+        <div class="ptitle">📋 By Event Type</div>
+        <canvas id="typeChart" height="170"></canvas>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="ptitle">📋 Violation Log</div>
+      <div class="filters" id="filter-bar">
+        <button class="fb active" data-f="ALL"            onclick="setFilter(this)">All</button>
+        <button class="fb" data-f="NO_FACE"               onclick="setFilter(this)">No Face</button>
+        <button class="fb" data-f="MULTIPLE_FACES"        onclick="setFilter(this)">Multi-Face</button>
+        <button class="fb" data-f="LOOKING_AWAY"          onclick="setFilter(this)">Looking Away</button>
+        <button class="fb" data-f="PHONE_DETECTED"        onclick="setFilter(this)">Phone</button>
+        <button class="fb" data-f="LOW_LIGHT"             onclick="setFilter(this)">Low Light</button>
+        <button class="fb" data-f="CAMERA_ERROR"          onclick="setFilter(this)">Cam Error</button>
+      </div>
+      <div class="tw">
+        <table id="log-table">
+          <thead><tr>
+            <th>#</th><th>Time</th><th>Camera</th>
+            <th>Event</th><th>Details</th><th>Severity</th>
+          </tr></thead>
+          <tbody id="tbody">
+            <tr><td colspan="6"><div class="empty"><div class="empty-icon">📭</div>Loading…</div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<div id="toast"></div>
+
+<script>
+/* ── State ── */
+let allRecs  = [];
+let camMeta  = [];
+let camStats = {};
+let activeF  = 'ALL';
+let camChart = null;
+let typeChart= null;
+
+/* ── Toast ── */
+function toast(msg, d=2800){
+  const el=document.getElementById('toast');
+  el.textContent=msg; el.classList.add('show');
+  setTimeout(()=>el.classList.remove('show'),d);
+}
+
+/* ── Load all data ── */
+async function loadAll(){
+  try{
+    const [logsR, statsR, camsR] = await Promise.all([
+      fetch('/api/logs?limit=1000'), fetch('/api/stats'), fetch('/api/cameras')
+    ]);
+    const logs  = await logsR.json();
+    const stats = await statsR.json();
+    const cams  = await camsR.json();
+
+    allRecs  = logs.records  || [];
+    camMeta  = cams.cameras  || [];
+    camStats = stats.by_camera || {};
+
+    renderStats(stats);
+    renderCamCards(camMeta, camStats, stats.by_type||{});
+    renderCharts(camStats, stats.by_type||{});
+    renderTable(allRecs, activeF);
+
+    document.getElementById('ts').textContent = new Date().toLocaleTimeString();
+  }catch(e){
+    toast('⚠ Cannot reach API. Is app.py running?');
+  }
+}
+
+/* ── Stats cards ── */
+function renderStats(stats){
+  document.getElementById('s-total').textContent = stats.total ?? 0;
+  document.getElementById('s-crit' ).textContent = stats.by_severity?.CRITICAL ?? 0;
+  document.getElementById('s-high' ).textContent = stats.by_severity?.HIGH     ?? 0;
+  document.getElementById('s-med'  ).textContent = stats.by_severity?.MEDIUM   ?? 0;
+  document.getElementById('s-low'  ).textContent = stats.by_severity?.LOW      ?? 0;
+}
+
+/* ── Camera cards ── */
+function renderCamCards(cams, byCam){
+  const cont = document.getElementById('cam-cards');
+  if(!cams.length){ cont.innerHTML='<div style="color:var(--text2)">No cameras configured.</div>'; return; }
+  cont.innerHTML = cams.map(c=>{
+    const count  = byCam[c.id] ?? 0;
+    const online = c.enabled;
+    const cls    = online ? 'online' : 'offline';
+    const badge  = online ? 'ENABLED':'DISABLED';
+    return `<div class="cam-card ${cls}">
+      <div class="cam-top">
+        <span class="cam-id">${c.id}</span>
+        <span class="status-badge ${cls}">${badge}</span>
+      </div>
+      <div class="cam-name">${c.name}</div>
+      <div class="cam-count">${count}</div>
+      <div style="font-size:.68rem;color:var(--text2);margin-top:.2rem">violations logged</div>
+    </div>`;
+  }).join('');
+}
+
+/* ── Charts ── */
+const palette = ['#ff3a5c','#ffd166','#06d6a0','#6c63ff','#a78bfa','#38bdf8','#fb923c'];
+
+function chartOpts(title){
+  return{
+    responsive:true,
+    plugins:{legend:{display:false},tooltip:{
+      backgroundColor:'#181d2e',borderColor:'#222840',borderWidth:1,
+      titleColor:'#e2e8f0',bodyColor:'#7a84a0'}},
+    scales:{
+      x:{ticks:{color:'#7a84a0',font:{size:10}},grid:{color:'#222840'}},
+      y:{ticks:{color:'#7a84a0',stepSize:1},grid:{color:'#222840'},beginAtZero:true}
+    }
+  };
+}
+
+function renderCharts(byCam, byType){
+  // Camera chart
+  const ctx1 = document.getElementById('camChart').getContext('2d');
+  if(camChart) camChart.destroy();
+  camChart = new Chart(ctx1,{
+    type:'bar',
+    data:{labels:Object.keys(byCam),datasets:[{
+      label:'Violations',data:Object.values(byCam),
+      backgroundColor:palette.slice(0,Object.keys(byCam).length),
+      borderRadius:5,borderSkipped:false
+    }]},
+    options:chartOpts()
+  });
+
+  // Event type chart
+  const ctx2 = document.getElementById('typeChart').getContext('2d');
+  if(typeChart) typeChart.destroy();
+  typeChart = new Chart(ctx2,{
+    type:'doughnut',
+    data:{
+      labels:Object.keys(byType),
+      datasets:[{data:Object.values(byType),
+        backgroundColor:palette.slice(0,Object.keys(byType).length),
+        borderWidth:2,borderColor:'#181d2e'}]
+    },
+    options:{
+      responsive:true,
+      plugins:{
+        legend:{position:'right',labels:{color:'#7a84a0',font:{size:10},boxWidth:12}},
+        tooltip:{backgroundColor:'#181d2e',borderColor:'#222840',borderWidth:1,
+          titleColor:'#e2e8f0',bodyColor:'#7a84a0'}
+      }
+    }
+  });
+}
+
+/* ── Filter ── */
+function setFilter(btn){
+  activeF = btn.dataset.f;
+  document.querySelectorAll('.fb').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  renderTable(allRecs, activeF);
+}
+
+/* ── Table ── */
+function renderTable(recs, f){
+  const tbody   = document.getElementById('tbody');
+  const filtered= f==='ALL' ? recs : recs.filter(r=>r.event_type===f);
+  if(!filtered.length){
+    tbody.innerHTML=`<tr><td colspan="6"><div class="empty">
+      <div class="empty-icon">✅</div>
+      <div>No violations${f!=='ALL'?' for this filter':''}.</div>
+    </div></td></tr>`;
+    return;
+  }
+  const sevCls={'CRITICAL':'bCRIT','HIGH':'bHIGH','MEDIUM':'bMED','LOW':'bLOW'};
+  tbody.innerHTML = filtered.map((r,i)=>`
+    <tr>
+      <td style="color:var(--text2)">${i+1}</td>
+      <td style="color:var(--text2);white-space:nowrap;font-size:.72rem">${r.timestamp}</td>
+      <td><span class="cam-tag">${r.camera_id||'—'}</span></td>
+      <td><span class="evt">${r.event_type}</span></td>
+      <td style="color:var(--text2);font-size:.72rem">${r.details||'—'}</td>
+      <td><span class="badge ${sevCls[r.severity]||'bLOW'}">${r.severity}</span></td>
+    </tr>`).join('');
+}
+
+/* ── Export ── */
+function exportCSV(){
+  if(!allRecs.length){toast('No data to export.');return;}
+  const hdr = 'timestamp,camera_id,event_type,details,severity\n';
+  const rows = allRecs.map(r=>
+    `"${r.timestamp}","${r.camera_id}","${r.event_type}","${r.details}","${r.severity}"`
+  ).join('\n');
+  const a = Object.assign(document.createElement('a'),{
+    href:URL.createObjectURL(new Blob([hdr+rows],{type:'text/csv'})),
+    download:`cctv_violations_${Date.now()}.csv`
+  });
+  a.click(); toast('✅ CSV exported!');
+}
+
+/* ── Clear ── */
+async function clearLogs(){
+  if(!confirm('Clear ALL violation logs?')) return;
+  await fetch('/api/logs',{method:'DELETE'});
+  allRecs=[];
+  await loadAll();
+  toast('🗑 Logs cleared.');
+}
+
+/* ── Auto-refresh ── */
+let rem=8;
+const rl=document.getElementById('rl');
+setInterval(()=>{
+  rem--;
+  rl.textContent=`Auto-refresh: ${rem}s`;
+  if(rem<=0){ rem=8; loadAll(); }
+},1000);
+
+loadAll();
+</script>
+</body>
+</html>
